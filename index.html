@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>PULSO — V1</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07111d;color:white;font-family:Arial,sans-serif}canvas{width:100%;height:100%;display:block;touch-action:none}
+#menu{position:fixed;inset:0;background:linear-gradient(#06101ddd,#071827f5);display:flex;align-items:center;justify-content:center;text-align:center;z-index:10}
+.box{width:90%;max-width:430px;padding:28px;border:1px solid #36b9e8;border-radius:22px;background:#0b1b2bcc;box-shadow:0 0 40px #009dd544}
+h1{font-size:46px;letter-spacing:10px;margin:0;color:#75dcff}h2{margin:5px 0 20px}p{line-height:1.5;color:#bdd0df}
+button{border:0;border-radius:14px;background:#16a9df;color:white;font-weight:bold;padding:15px 28px;font-size:17px}
+#hud{position:fixed;inset:0;pointer-events:none}.top{position:absolute;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;gap:8px}.panel{background:#071525d9;border:1px solid #31516b;border-radius:12px;padding:8px;font-size:12px}.bar{width:130px;height:8px;background:#243344;border-radius:9px;margin-top:5px}.fill{height:100%;width:100%;background:#35dc82;border-radius:9px}
+#mission{max-width:180px;text-align:right}
+#msg{position:absolute;top:75px;left:50%;transform:translateX(-50%);background:#071525ee;border:1px solid #42c8f5;padding:9px 14px;border-radius:12px;opacity:0;transition:.2s;text-align:center}
+#controls{position:absolute;left:12px;right:12px;bottom:12px;height:155px;pointer-events:auto}
+#stick{position:absolute;left:0;bottom:0;width:125px;height:125px;border-radius:50%;background:#ffffff0d;border:2px solid #ffffff2c}
+#knob{position:absolute;width:54px;height:54px;left:50%;top:50%;margin:-27px;border-radius:50%;background:#48cfff66;border:2px solid #9ceaff}
+.action{position:absolute;width:70px;height:70px;border-radius:50%;padding:0}.attack{right:0;bottom:5px}.pulse{right:82px;bottom:80px;width:58px;height:58px;background:#8b58e5}
+</style>
+</head>
+<body>
+
+<canvas id="game"></canvas>
+
+<div id="menu">
+<div class="box">
+<h1>PULSO</h1>
+<h2>O DESPERTAR</h2>
+<p>A cidade está em emergência.</p>
+<p>Você não escolhe seu poder.<br>
+<strong>O poder desperta de acordo com aquilo que o mundo exige.</strong></p>
+<p>Seu primeiro Contrapulso é <b>ÁGUA</b>.</p>
+<button id="start">DESPERTAR</button>
+</div>
+</div>
+
+<div id="hud">
+<div class="top">
+<div class="panel">
+<b>PULSO V1</b><br>
+<span id="power">CONTRAPULSO: ÁGUA</span>
+<div class="bar"><div id="hp" class="fill"></div></div>
+</div>
+<div class="panel" id="mission">MISSÃO<br><b id="objective">Apague os incêndios</b></div>
+</div>
+<div id="msg"></div>
+<div id="controls">
+<div id="stick"><div id="knob"></div></div>
+<button class="action pulse" id="pulse">PULSO</button>
+<button class="action attack" id="attack">ÁGUA</button>
+</div>
+</div>
+
+<script>
+const canvas=document.getElementById("game"),ctx=canvas.getContext("2d");
+let W,H,D=1,playing=false,finished=false,last=0;
+const player={x:0,y:0,hp:100,energy:100};
+const input={x:0,y:0};
+let fires=[],enemies=[],particles=[];
+
+function resize(){
+ D=devicePixelRatio||1;W=innerWidth;H=innerHeight;
+ canvas.width=W*D;canvas.height=H*D;
+ ctx.setTransform(D,0,0,D,0,0);
+}
+addEventListener("resize",resize);resize();
+
+function reset(){
+ player.x=0;player.y=0;player.hp=100;player.energy=100;
+ fires=[
+  {x:-260,y:-130,r:28},
+  {x:20,y:180,r:28},
+  {x:280,y:-80,r:28}
+ ];
+ enemies=[
+  {x:-150,y:80,hp:50},
+  {x:-30,y:100,hp:50},
+  {x:100,y:80,hp:50},
+  {x:220,y:100,hp:50}
+ ];
+ particles=[];finished=false;
+ message("O Contrapulso despertou: ÁGUA.");
+}
+
+function message(t){
+ const m=document.getElementById("msg");
+ m.textContent=t;m.style.opacity=1;
+ clearTimeout(message.t);
+ message.t=setTimeout(()=>m.style.opacity=0,2200);
+}
+
+function screen(o){
+ return {x:o.x-player.x+W/2,y:o.y-player.y+H/2};
+}
+
+function circle(x,y,r,color){
+ ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);
+ ctx.fillStyle=color;ctx.fill();
+}
+
+function draw(){
+ ctx.clearRect(0,0,W,H);
+
+ let bg=ctx.createLinearGradient(0,0,0,H);
+ bg.addColorStop(0,"#102b40");bg.addColorStop(1,"#06101a");
+ ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+
+ /* cidade */
+ ctx.strokeStyle="#17364d";ctx.lineWidth=2;
+ for(let i=-1000;i<=1000;i+=80){
+  let a=screen({x:i,y:0});
+  ctx.beginPath();ctx.moveTo(a.x,0);ctx.lineTo(a.x,H);ctx.stroke();
+ }
+ for(let i=-1000;i<=1000;i+=80){
+  let a=screen({x:0,y:i});
+  ctx.beginPath();ctx.moveTo(0,a.y);ctx.lineTo(W,a.y);ctx.stroke();
+ }
+
+ /* prédios */
+ for(let x=-600;x<=600;x+=170)
+ for(let y=-500;y<=500;y+=170){
+  let a=screen({x,y});
+  ctx.fillStyle="#102537";
+  ctx.fillRect(a.x-55,a.y-45,110,90);
+  ctx.strokeStyle="#23465e";
+  ctx.strokeRect(a.x-55,a.y-45,110,90);
+ }
+
+ /* incêndios */
+ fires.forEach(f=>{
+  let a=screen(f);
+  circle(a.x,a.y,42,"#ff4d1633");
+  circle(a.x,a.y,29,"#ff6418");
+  circle(a.x,a.y,18,"#ffc52f");
+  ctx.fillStyle="#fff";
+  ctx.font="bold 11px Arial";
+  ctx.textAlign="center";
+  ctx.fillText("INCÊNDIO",a.x,a.y+48);
+ });
+
+ /* inimigos */
+ enemies.forEach(e=>{
+  let a=screen(e);
+  circle(a.x,a.y,18,"#833fe0");
+  circle(a.x,a.y,7,"#e1c8ff");
+  ctx.fillStyle="#252d38";ctx.fillRect(a.x-22,a.y-30,44,5);
+  ctx.fillStyle="#ef5578";ctx.fillRect(a.x-22,a.y-30,44*(e.hp/50),5);
+ });
+
+ /* partículas */
+ particles.forEach(p=>{
+  let a=screen(p);circle(a.x,a.y,3,"#7ee7ff");
+ });
+
+ /* jogador */
+ let a=screen(player);
+ circle(a.x,a.y,27,"#24d0ff22");
+ circle(a.x,a.y,17,"#39cfff");
+ circle(a.x,a.y,7,"#e8fcff");
+}
+
+function update(dt){
+ if(!playing||finished)return;
+
+ let dx=input.x,dy=input.y;
+ let len=Math.hypot(dx,dy)||1;
+ player.x+=dx/len*150*dt;
+ player.y+=dy/len*150*dt;
+
+ player.energy=Math.min(100,player.energy+16*dt);
+
+ enemies.forEach(e=>{
+  let dx=player.x-e.x,dy=player.y-e.y;
+  let d=Math.hypot(dx,dy)||1;
+  if(d<260){
+   e.x+=dx/d*35*dt;
+   e.y+=dy/d*35*dt;
+  }
+  if(d<32)player.hp-=12*dt;
+ });
+
+ particles.forEach(p=>{
+  p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;
+ });
+ particles=particles.filter(p=>p.life>0);
+
+ document.getElementById("hp").style.width=Math.max(0,player.hp)+"%";
+
+ if(player.hp<=0){
+  player.hp=100;player.x=0;player.y=0;
+  message("Você caiu. O Pulso o trouxe de volta.");
+ }
+
+ if(fires.length===0){
+  finished=true;
+  document.getElementById("objective").textContent="CIDADE SALVA";
+  message("MISSÃO CONCLUÍDA — ÁGUA DESPERTA.");
+ }
+}
+
+function water(){
+ if(!playing||player.energy<15)return;
+ player.energy-=15;
+
+ fires.forEach(f=>{
+  let dx=f.x-player.x,dy=f.y-player.y;
+  if(Math.hypot(dx,dy)<125){
+   f.r-=18;
+   for(let i=0;i<14;i++)
+    particles.push({
+     x:f.x,y:f.y,
+     vx:(Math.random()-.5)*130,
+     vy:(Math.random()-.5)*130,
+     life:.5
+    });
+  }
+ });
+
+ fires=fires.filter(f=>f.r>10);
+
+ enemies.forEach(e=>{
+  let dx=e.x-player.x,dy=e.y-player.y;
+  if(Math.hypot(dx,dy)<115)e.hp-=30;
+ });
+ enemies=enemies.filter(e=>e.hp>0);
+
+ document.getElementById("power").textContent=
+ "CONTRAPULSO: ÁGUA • ENERGIA "+Math.floor(player.energy);
+}
+
+function pulse(){
+ if(player.energy<30)return;
+ player.energy-=30;
+
+ let dx=input.x,dy=input.y;
+ let len=Math.hypot(dx,dy)||1;
+ player.x+=dx/len*100;
+ player.y+=dy/len*100;
+
+ message("PULSO!");
+}
+
+document.getElementById("start").onclick=()=>{
+ document.getElementById("menu").style.display="none";
+ playing=true;reset();
+};
+
+document.getElementById("attack").onpointerdown=e=>{
+ e.preventDefault();water();
+};
+document.getElementById("pulse").onpointerdown=e=>{
+ e.preventDefault();pulse();
+};
+
+/* joystick */
+const stick=document.getElementById("stick");
+const knob=document.getElementById("knob");
+let dragging=false;
+
+function joystick(e){
+ let r=stick.getBoundingClientRect();
+ let cx=r.left+r.width/2,cy=r.top+r.height/2;
+ let dx=e.clientX-cx,dy=e.clientY-cy;
+ let d=Math.hypot(dx,dy),max=45;
+ if(d>max){dx=dx/d*max;dy=dy/d*max}
+ input.x=dx/max;input.y=dy/max;
+ knob.style.transform=`translate(${dx}px,${dy}px)`;
+}
+
+stick.onpointerdown=e=>{
+ dragging=true;
+ stick.setPointerCapture(e.pointerId);
+ joystick(e);
+};
+stick.onpointermove=e=>{if(dragging)joystick(e)};
+stick.onpointerup=()=>{
+ dragging=false;input.x=0;input.y=0;
+ knob.style.transform="translate(0,0)";
+};
+
+/* teclado para testar no computador */
+addEventListener("keydown",e=>{
+ if(e.key==="w"||e.key==="ArrowUp")input.y=-1;
+ if(e.key==="s"||e.key==="ArrowDown")input.y=1;
+ if(e.key==="a"||e.key==="ArrowLeft")input.x=-1;
+ if(e.key==="d"||e.key==="ArrowRight")input.x=1;
+ if(e.code==="Space")water();
+});
+
+addEventListener("keyup",e=>{
+ if(["w","a","s","d"].includes(e.key.toLowerCase())||
+ e.key.startsWith("Arrow")){
+  input.x=0;input.y=0;
+ }
+});
+
+function loop(t){
+ let dt=Math.min((t-last)/1000,.033)||0;
+ last=t;
+ update(dt);
+ draw();
+ requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
